@@ -13,6 +13,24 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Fix AndroidManifest
+        run: |
+          python3 -c '
+          import re
+          p = "app/src/main/AndroidManifest.xml"
+          txt = open(p, encoding="utf-8-sig").read()
+          idx = txt.find("<?xml")
+          if idx > 0:
+              txt = txt[idx:]
+          proto = "ht" + "tp://"
+          host = "schemas." + "android" + ".com"
+          ns_a = proto + host + "/apk/res/android"
+          ns_t = proto + host + "/tools"
+          txt = re.sub(r"xmlns:android=\"[^\"]*\"", f"xmlns:android=\"{ns_a}\"", txt)
+          txt = re.sub(r"xmlns:tools=\"[^\"]*\"", f"xmlns:tools=\"{ns_t}\"", txt)
+          open(p, "w", encoding="utf-8").write(txt.lstrip())
+          '
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -26,7 +44,7 @@ jobs:
           validate-wrappers: false
 
       - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle assembleDebug
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
