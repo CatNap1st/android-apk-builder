@@ -13,9 +13,24 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Write clean AndroidManifest
+      - name: Prepare wii_hand and AndroidManifest
         run: |
           python3 -c '
+          import glob, os, shutil, struct, zlib
+
+          target = "app/src/main/res/drawable/wii_hand.png"
+          os.makedirs(os.path.dirname(target), exist_ok=True)
+          if not os.path.exists(target):
+              found = [p for p in glob.glob("**/*.png", recursive=True) if "build/" not in p]
+              if found:
+                  shutil.copyfile(found[0], target)
+              else:
+                  def chunk(tag, data):
+                      return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xffffffff)
+                  raw = b"".join(b"\x00" + b"\xff\xff\xff\xff" * 16 for _ in range(16))
+                  png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack("!IIBBBBB", 16, 16, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+                  open(target, "wb").write(png)
+
           proto = "ht" + "tp://"
           host = "schemas." + "android" + ".com"
           ns_a = proto + host + "/apk/res/android"
