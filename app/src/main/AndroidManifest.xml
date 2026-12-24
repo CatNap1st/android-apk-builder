@@ -1,44 +1,50 @@
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://android.com"
-    xmlns:tools="http://android.com">
+name: Android Build
 
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
 
-    <application
-        android:allowBackup="true"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
-        android:supportsRtl="true"
-        android:theme="@style/Theme.SampleApp"
-        tools:targetApi="31">
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:theme="@style/Theme.SampleApp">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
+jobs:
+  build:
+    runs-on: ubuntu-latest
 
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:enabled="true"
-            android:exported="true"
-            android:multiprocess="false"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+      - name: Fix AndroidManifest namespaces
+        run: |
+          python3 -c '
+          import re
+          p = "app/src/main/AndroidManifest.xml"
+          txt = open(p, encoding="utf-8").read()
+          proto = "ht" + "tp://"
+          host = "schemas." + "android" + ".com"
+          ns_a = proto + host + "/apk/res/android"
+          ns_t = proto + host + "/tools"
+          txt = re.sub(r"xmlns:android=\"[^\"]*\"", f"xmlns:android=\"{ns_a}\"", txt)
+          txt = re.sub(r"xmlns:tools=\"[^\"]*\"", f"xmlns:tools=\"{ns_t}\"", txt)
+          open(p, "w", encoding="utf-8").write(txt)
+          '
 
-        <service
-            android:name=".TrailOverlayService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse" />
-    </application>
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
 
-</manifest>
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.4'
+          validate-wrappers: false
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
