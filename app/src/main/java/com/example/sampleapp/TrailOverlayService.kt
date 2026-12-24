@@ -95,4 +95,3 @@ class TrailOverlayService : Service() {
         startForeground(1, notification)
     }
 }
-Используйте код с осторожностью
