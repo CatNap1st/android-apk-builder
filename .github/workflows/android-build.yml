@@ -50,7 +50,7 @@ jobs:
 
                   <provider
                       android:name="rikka.shizuku.ShizukuProvider"
-                      android:authorities="${{applicationId}}.shizuku"
+                      android:authorities="com.example.sampleapp.shizuku"
                       android:enabled="true"
                       android:exported="true"
                       android:multiprocess="false"
