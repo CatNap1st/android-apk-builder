@@ -13,22 +13,57 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Fix AndroidManifest
+      - name: Write clean AndroidManifest
         run: |
           python3 -c '
-          import re
-          p = "app/src/main/AndroidManifest.xml"
-          txt = open(p, encoding="utf-8-sig").read()
-          idx = txt.find("<?xml")
-          if idx > 0:
-              txt = txt[idx:]
           proto = "ht" + "tp://"
           host = "schemas." + "android" + ".com"
           ns_a = proto + host + "/apk/res/android"
           ns_t = proto + host + "/tools"
-          txt = re.sub(r"xmlns:android=\"[^\"]*\"", f"xmlns:android=\"{ns_a}\"", txt)
-          txt = re.sub(r"xmlns:tools=\"[^\"]*\"", f"xmlns:tools=\"{ns_t}\"", txt)
-          open(p, "w", encoding="utf-8").write(txt.lstrip())
+          xml = f"""<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="{ns_a}"
+              xmlns:tools="{ns_t}">
+
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+              <application
+                  android:allowBackup="true"
+                  android:dataExtractionRules="@xml/data_extraction_rules"
+                  android:fullBackupContent="@xml/backup_rules"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.SampleApp"
+                  tools:targetApi="31">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:theme="@style/Theme.SampleApp">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <provider
+                      android:name="rikka.shizuku.ShizukuProvider"
+                      android:authorities="${{applicationId}}.shizuku"
+                      android:enabled="true"
+                      android:exported="true"
+                      android:multiprocess="false"
+                      android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+                  <service
+                      android:name=".TrailOverlayService"
+                      android:exported="false"
+                      android:foregroundServiceType="specialUse" />
+              </application>
+          </manifest>
+          """
+          open("app/src/main/AndroidManifest.xml", "w", encoding="utf-8").write(xml.lstrip())
           '
 
       - name: Set up JDK 17
