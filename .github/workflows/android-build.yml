@@ -16,7 +16,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Prepare wii_hand and AndroidManifest
+      - name: Prepare wii_hand, accessibility_service and AndroidManifest
         run: |
           python3 -c '
           import glob, os, shutil, struct, zlib
@@ -38,6 +38,20 @@ jobs:
           host = "schemas." + "android" + ".com"
           ns_a = proto + host + "/apk/res/android"
           ns_t = proto + host + "/tools"
+
+          acc_path = "app/src/main/res/xml/accessibility_service.xml"
+          os.makedirs(os.path.dirname(acc_path), exist_ok=True)
+          acc_xml = f"""<?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="{ns_a}"
+              android:accessibilityEventTypes="typeAllMask"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagDefault"
+              android:canPerformGestures="true"
+              android:canRetrieveWindowContent="false"
+              android:notificationTimeout="50" />
+          """
+          open(acc_path, "w", encoding="utf-8").write(acc_xml.lstrip())
+
           xml = f"""<?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="{ns_a}"
               xmlns:tools="{ns_t}">
@@ -78,6 +92,18 @@ jobs:
                       android:name=".TrailOverlayService"
                       android:exported="false"
                       android:foregroundServiceType="specialUse" />
+
+                  <service
+                      android:name=".WiiAccessibilityService"
+                      android:exported="true"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_service" />
+                  </service>
               </application>
           </manifest>
           """
