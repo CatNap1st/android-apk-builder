@@ -1,93 +1,148 @@
 package com.example.sampleapp
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.os.SystemClock
+import android.accessibilityservice.AccessibilityService
+import android.animation.ValueAnimator
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.os.Build
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
-import kotlin.math.abs
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.animation.DecelerateInterpolator
 
-class WiiTrailView(context: Context, resId: Int) : View(context) {
+class WiiAccessibilityService : AccessibilityService() {
 
-    private data class TrailPoint(
-        val x: Float,
-        val y: Float,
-        val angle: Float,
-        val timeMs: Long
-    )
+    private lateinit var windowManager: WindowManager
+    private lateinit var trailView: WiiTrailView
+    private lateinit var touchWatcher: View
+    private val nodeBounds = Rect()
+    private val overlayOffset = IntArray(2)
 
-    private val handBitmap: Bitmap = Bitmap.createScaledBitmap(
-        BitmapFactory.decodeResource(resources, resId),
-        148,
-        148,
-        true
-    )
+    private var lastX = 0f
+    private var lastY = 0f
+    private var flyAnimator: ValueAnimator? = null
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val history = ArrayDeque<TrailPoint>()
-
-    private val maxCopies = 9
-    private val sampleIntervalMs = 14L
-    private val fadeDurationMs = 360L
-
-    private var currentX = -500f
-    private var currentY = -500f
-    private var currentAngle = 0f
-    private var lastSampleTime = 0L
-
-    fun updatePointer(x: Float, y: Float) {
-        val now = SystemClock.uptimeMillis()
-        val dx = if (currentX >= 0f) x - currentX else 0f
-        currentX = x
-        currentY = y
-        currentAngle = (dx * 0.55f).coerceIn(-22f, 22f)
-
-        if (now - lastSampleTime >= sampleIntervalMs) {
-            history.addLast(TrailPoint(x, y, currentAngle, now))
-            while (history.size > maxCopies) {
-                history.removeFirst()
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        trailView = WiiTrailView(this, R.drawable.wii_hand).apply {
+            setOnGenericMotionListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_HOVER_MOVE ||
+                    event.actionMasked == MotionEvent.ACTION_HOVER_ENTER
+                ) {
+                    flyAnimator?.cancel()
+                    val (lx, ly) = toLocal(event.rawX, event.rawY)
+                    lastX = lx
+                    lastY = ly
+                    updatePointer(lastX, lastY)
+                }
+                false
             }
-            lastSampleTime = now
         }
-        postInvalidateOnAnimation()
+
+        val drawParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        windowManager.addView(trailView, drawParams)
+
+        touchWatcher = View(this).apply {
+            setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    val x = event.rawX
+                    val y = event.rawY
+                    if (x > 1f || y > 1f) {
+                        val (lx, ly) = toLocal(x, y)
+                        flyTo(lx, ly)
+                    }
+                }
+                false
+            }
+        }
+
+        val watchParams = WindowManager.LayoutParams(
+            1,
+            1,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+        }
+        windowManager.addView(touchWatcher, watchParams)
+
+        val metrics = resources.displayMetrics
+        lastX = metrics.widthPixels * 0.5f
+        lastY = metrics.heightPixels * 0.5f
+        trailView.updatePointer(lastX, lastY)
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val now = SystemClock.uptimeMillis()
-
-        while (history.isNotEmpty() && now - history.first().timeMs > fadeDurationMs) {
-            history.removeFirst()
-        }
-
-        val total = history.size
-        history.forEachIndexed { index, point ->
-            val ageFactor = 1f - (now - point.timeMs).toFloat() / fadeDurationMs
-            val orderFactor = (index + 1).toFloat() / (total + 1)
-            paint.alpha = (ageFactor * orderFactor * 220f).toInt().coerceIn(0, 255)
-            drawHand(canvas, point.x, point.y, point.angle)
-        }
-
-        if (currentX >= 0f && currentY >= 0f) {
-            paint.alpha = 255
-            drawHand(canvas, currentX, currentY, currentAngle)
-        }
-
-        if (history.isNotEmpty() || abs(currentAngle) > 0.2f) {
-            currentAngle *= 0.88f
-            postInvalidateOnAnimation()
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_CLICKED,
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED,
+            AccessibilityEvent.TYPE_VIEW_FOCUSED,
+            AccessibilityEvent.TYPE_VIEW_SELECTED -> {
+                val source = event.source ?: return
+                source.getBoundsInScreen(nodeBounds)
+                source.recycle()
+                val metrics = resources.displayMetrics
+                val isFullScreen = nodeBounds.width() >= metrics.widthPixels * 0.9f &&
+                    nodeBounds.height() >= metrics.heightPixels * 0.9f
+                if (!nodeBounds.isEmpty && !isFullScreen) {
+                    val (lx, ly) = toLocal(nodeBounds.exactCenterX(), nodeBounds.exactCenterY())
+                    flyTo(lx, ly)
+                }
+            }
+            else -> Unit
         }
     }
 
-    private fun drawHand(canvas: Canvas, x: Float, y: Float, angle: Float) {
-        val hotspotX = handBitmap.width * 0.22f
-        val hotspotY = handBitmap.height * 0.06f
-        canvas.save()
-        canvas.translate(x, y)
-        canvas.rotate(angle)
-        canvas.drawBitmap(handBitmap, -hotspotX, -hotspotY, paint)
-        canvas.restore()
+    private fun toLocal(screenX: Float, screenY: Float): Pair<Float, Float> {
+        trailView.getLocationOnScreen(overlayOffset)
+        return (screenX - overlayOffset[0]) to (screenY - overlayOffset[1])
+    }
+
+    private fun flyTo(targetX: Float, targetY: Float) {
+        val startX = lastX
+        val startY = lastY
+        flyAnimator?.cancel()
+        flyAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                lastX = startX + (targetX - startX) * t
+                lastY = startY + (targetY - startY) * t
+                trailView.updatePointer(lastX, lastY)
+            }
+            start()
+        }
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        flyAnimator?.cancel()
+        if (::touchWatcher.isInitialized) windowManager.removeView(touchWatcher)
+        if (::trailView.isInitialized) windowManager.removeView(trailView)
+        super.onDestroy()
     }
 }
