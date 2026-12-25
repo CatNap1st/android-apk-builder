@@ -2,7 +2,6 @@ package com.example.sampleapp
 
 import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.MotionEvent
@@ -14,6 +13,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        stopService(Intent(this, TrailOverlayService::class.java))
 
         testTrailView = WiiTrailView(this, R.drawable.wii_hand).apply {
             setBackgroundColor(Color.parseColor("#181A20"))
@@ -29,25 +30,22 @@ class MainActivity : AppCompatActivity() {
             }
         }
         setContentView(testTrailView)
-
-        ensureOverlayAndStart()
     }
 
     override fun onResume() {
         super.onResume()
-        ensureOverlayAndStart()
+        stopService(Intent(this, TrailOverlayService::class.java))
+        if (!isAccessibilityEnabled()) {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
     }
 
-    private fun ensureOverlayAndStart() {
-        if (!Settings.canDrawOverlays(this)) {
-            startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
-                )
-            )
-            return
-        }
-        startForegroundService(Intent(this, TrailOverlayService::class.java))
+    private fun isAccessibilityEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        return enabled.contains("$packageName/${WiiAccessibilityService::class.java.name}") ||
+            enabled.contains("$packageName/.WiiAccessibilityService")
     }
 }
