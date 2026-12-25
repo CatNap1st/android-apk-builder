@@ -1,25 +1,44 @@
 package com.example.sampleapp
 
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.MotionEvent
 import androidx.appcompat.app.AppCompatActivity
-import rikka.shizuku.Shizuku
 
 class MainActivity : AppCompatActivity() {
 
-    private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
-        if (grantResult == PackageManager.PERMISSION_GRANTED) {
-            startTrailService()
-        }
-    }
+    private lateinit var testTrailView: WiiTrailView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Shizuku.addRequestPermissionResultListener(permissionListener)
 
+        testTrailView = WiiTrailView(this, R.drawable.wii_hand).apply {
+            setBackgroundColor(Color.parseColor("#181A20"))
+            setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN ||
+                    event.actionMasked == MotionEvent.ACTION_MOVE
+                ) {
+                    updatePointer(event.x, event.y)
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        setContentView(testTrailView)
+
+        ensureOverlayAndStart()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ensureOverlayAndStart()
+    }
+
+    private fun ensureOverlayAndStart() {
         if (!Settings.canDrawOverlays(this)) {
             startActivity(
                 Intent(
@@ -29,22 +48,6 @@ class MainActivity : AppCompatActivity() {
             )
             return
         }
-
-        if (Shizuku.pingBinder()) {
-            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-                startTrailService()
-            } else {
-                Shizuku.requestPermission(1001)
-            }
-        }
-    }
-
-    override fun onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(permissionListener)
-        super.onDestroy()
-    }
-
-    private fun startTrailService() {
         startForegroundService(Intent(this, TrailOverlayService::class.java))
     }
 }
