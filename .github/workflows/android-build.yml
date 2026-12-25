@@ -47,7 +47,7 @@ jobs:
               android:accessibilityFeedbackType="feedbackGeneric"
               android:accessibilityFlags="flagDefault"
               android:canPerformGestures="true"
-              android:canRetrieveWindowContent="false"
+              android:canRetrieveWindowContent="true"
               android:notificationTimeout="50" />
           """
           open(acc_path, "w", encoding="utf-8").write(acc_xml.lstrip())
