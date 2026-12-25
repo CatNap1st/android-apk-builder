@@ -11,13 +11,13 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import kotlin.math.hypot
 
 class WiiAccessibilityService : AccessibilityService() {
 
     private lateinit var windowManager: WindowManager
     private lateinit var trailView: WiiTrailView
     private lateinit var touchLayer: View
-    private lateinit var touchParams: WindowManager.LayoutParams
 
     private val handler = Handler(Looper.getMainLooper())
     private var activePath: Path? = null
@@ -25,9 +25,12 @@ class WiiAccessibilityService : AccessibilityService() {
     private var startY = 0f
     private var moved = false
     private var gestureStartMs = 0L
-    private var replaying = false
 
-    private val safetyRestore = Runnable { restoreLayer() }
+    private val safetyRestore = Runnable {
+        if (::touchLayer.isInitialized) {
+            touchLayer.visibility = View.VISIBLE
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -40,19 +43,21 @@ class WiiAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
         }
         windowManager.addView(trailView, drawParams)
 
-        touchParams = WindowManager.LayoutParams(
+        val touchParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -60,7 +65,6 @@ class WiiAccessibilityService : AccessibilityService() {
 
         touchLayer = View(this).apply {
             setOnTouchListener { _, event ->
-                if (replaying) return@setOnTouchListener false
                 val x = event.rawX
                 val y = event.rawY
 
@@ -76,27 +80,28 @@ class WiiAccessibilityService : AccessibilityService() {
                     }
                     MotionEvent.ACTION_MOVE -> {
                         trailView.updatePointer(x, y)
-                        if (kotlin.math.hypot((x - startX).toDouble(), (y - startY).toDouble()) > 12.0) {
+                        if (hypot((x - startX).toDouble(), (y - startY).toDouble()) > 16.0) {
                             moved = true
                         }
                         activePath?.lineTo(x, y)
                         true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_UP -> {
                         trailView.updatePointer(x, y)
                         val path = activePath
                         activePath = null
                         if (path != null) {
-                            if (!moved) {
-                                path.lineTo(startX + 0.5f, startY + 0.5f)
-                            }
                             val duration = if (moved) {
-                                (event.eventTime - gestureStartMs).coerceIn(40L, 1500L)
+                                (event.eventTime - gestureStartMs).coerceIn(30L, 1200L)
                             } else {
-                                45L
+                                15L
                             }
                             replayGesture(path, duration)
                         }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        activePath = null
                         true
                     }
                     else -> false
@@ -107,33 +112,36 @@ class WiiAccessibilityService : AccessibilityService() {
     }
 
     private fun replayGesture(path: Path, durationMs: Long) {
-        replaying = true
-        touchParams.flags = touchParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        runCatching { windowManager.updateViewLayout(touchLayer, touchParams) }
+        touchLayer.visibility = View.GONE
 
         handler.removeCallbacks(safetyRestore)
-        handler.postDelayed(safetyRestore, durationMs + 250L)
+        handler.postDelayed(safetyRestore, durationMs + 150L)
 
-        handler.postDelayed({
+        touchLayer.post {
             val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
             val gesture = GestureDescription.Builder().addStroke(stroke).build()
             val dispatched = dispatchGesture(
                 gesture,
                 object : GestureResultCallback() {
-                    override fun onCompleted(gestureDescription: GestureDescription?) = restoreLayer()
-                    override fun onCancelled(gestureDescription: GestureDescription?) = restoreLayer()
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        restoreLayer()
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        restoreLayer()
+                    }
                 },
                 handler
             )
-            if (!dispatched) restoreLayer()
-        }, 20L)
+            if (!dispatched) {
+                restoreLayer()
+            }
+        }
     }
 
     private fun restoreLayer() {
         handler.removeCallbacks(safetyRestore)
-        touchParams.flags = touchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        runCatching { windowManager.updateViewLayout(touchLayer, touchParams) }
-        replaying = false
+        touchLayer.visibility = View.VISIBLE
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
